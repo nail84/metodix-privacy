@@ -1,0 +1,276 @@
+<!-- Страница согласия OAuth для Методикса.
+     Источник: fittrainer/docs/oauth-consent.html — правки вносить там и копировать сюда.
+     Живёт на GitHub Pages, а не в Edge Function: Supabase отдаёт функции как text/plain
+     с CSP default-src 'none'; sandbox, то есть скрипты там не выполняются.
+     Ключ ниже — публичный anon, тот же, что зашит в мобильное приложение. -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Методикс — доступ приложению</title>
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #17171a;
+    --muted: #6b6b76;
+    --border: #e1e1e6;
+    --accent: #6750a4;
+    --accent-text: #ffffff;
+    --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141218;
+      --card: #1e1b22;
+      --text: #e7e0ec;
+      --muted: #a9a2b2;
+      --border: #322f38;
+      --accent: #d0bcff;
+      --accent-text: #241a38;
+      --danger: #f2b8b5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 24px 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 28px 24px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+  input {
+    width: 100%; margin-bottom: 14px; padding: 11px 12px; font-size: 16px;
+    color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px;
+  }
+  button {
+    width: 100%; padding: 12px; font-size: 15px; font-weight: 600;
+    border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button[disabled] { opacity: .55; cursor: default; }
+  .primary { background: var(--accent); color: var(--accent-text); }
+  .ghost {
+    margin-top: 10px; background: transparent; color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .client {
+    margin: 0 0 18px; padding: 14px; border: 1px solid var(--border);
+    border-radius: 12px; background: var(--bg);
+  }
+  .client-name { font-weight: 600; word-break: break-word; }
+  .client-meta { margin-top: 4px; font-size: 13px; color: var(--muted); word-break: break-all; }
+  ul { margin: 12px 0 0; padding-left: 20px; font-size: 14px; color: var(--muted); }
+  .error { margin: 0 0 14px; color: var(--danger); font-size: 14px; }
+  .hidden { display: none; }
+  .who { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; }
+  .who a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="error" class="error hidden"></div>
+
+  <div id="loading"><h1 id="loading-title">Загрузка…</h1></div>
+
+  <form id="login" class="hidden" autocomplete="on">
+    <h1 id="login-title">Вход в Методикс</h1>
+    <p id="login-sub">Войдите, чтобы решить, давать ли приложению доступ к журналу.</p>
+    <label for="email" id="email-label">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="password" id="password-label">Пароль</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primary" id="login-btn">Войти</button>
+  </form>
+
+  <div id="consent" class="hidden">
+    <h1 id="consent-title">Дать доступ к журналу?</h1>
+    <p id="consent-sub">Приложение запрашивает доступ к вашим данным в Методиксе.</p>
+    <div class="client">
+      <div class="client-name" id="client-name"></div>
+      <div class="client-meta" id="client-uri"></div>
+    </div>
+    <p id="scope-intro" style="margin-bottom:0">Что оно сможет:</p>
+    <ul>
+      <li id="perm-read">Читать ваших клиентов, упражнения и историю тренировок</li>
+      <li id="perm-write">Записывать новые тренировки от вашего имени</li>
+    </ul>
+    <p id="warn" style="margin-top:14px">Разрешайте доступ только приложениям, которым доверяете.</p>
+    <button class="primary" id="approve">Разрешить</button>
+    <button class="ghost" id="deny">Отклонить</button>
+    <div class="who">
+      <span id="signed-in-as"></span>
+      <a href="#" id="signout">Выйти</a>
+    </div>
+  </div>
+
+  <div id="done" class="hidden"><h1 id="done-title">Готово</h1><p id="done-sub"></p></div>
+</div>
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.0";
+
+const STRINGS = {
+  ru: {
+    loading: "Загрузка…",
+    loginTitle: "Вход в Методикс",
+    loginSub: "Войдите, чтобы решить, давать ли приложению доступ к журналу.",
+    email: "Email", password: "Пароль", login: "Войти", loggingIn: "Входим…",
+    consentTitle: "Дать доступ к журналу?",
+    consentSub: "Приложение запрашивает доступ к вашим данным в Методиксе.",
+    scopeIntro: "Что оно сможет:",
+    permRead: "Читать ваших клиентов, упражнения и историю тренировок",
+    permWrite: "Записывать новые тренировки от вашего имени",
+    warn: "Разрешайте доступ только приложениям, которым доверяете.",
+    approve: "Разрешить", deny: "Отклонить", working: "Минуту…",
+    signedInAs: (e) => "Вы вошли как " + e + ". ",
+    signout: "Выйти",
+    doneTitle: "Готово",
+    doneSub: "Можно закрыть эту страницу и вернуться в приложение.",
+    noId: "Ссылка неполная: не хватает authorization_id. Начните подключение заново из приложения-агента.",
+    unknownClient: "Неизвестное приложение",
+  },
+  en: {
+    loading: "Loading…",
+    loginTitle: "Sign in to Metodix",
+    loginSub: "Sign in to decide whether this app gets access to your training log.",
+    email: "Email", password: "Password", login: "Sign in", loggingIn: "Signing in…",
+    consentTitle: "Grant access to your log?",
+    consentSub: "An app is requesting access to your Metodix data.",
+    scopeIntro: "It will be able to:",
+    permRead: "Read your clients, exercises and workout history",
+    permWrite: "Log new workouts on your behalf",
+    warn: "Only grant access to apps you trust.",
+    approve: "Allow", deny: "Deny", working: "One moment…",
+    signedInAs: (e) => "Signed in as " + e + ". ",
+    signout: "Sign out",
+    doneTitle: "Done",
+    doneSub: "You can close this page and go back to the app.",
+    noId: "This link is incomplete — authorization_id is missing. Start the connection again from your agent app.",
+    unknownClient: "Unknown app",
+  },
+};
+const t = (navigator.language || "en").toLowerCase().startsWith("ru") ? STRINGS.ru : STRINGS.en;
+
+const $ = (id) => document.getElementById(id);
+const show = (id) => {
+  for (const s of ["loading", "login", "consent", "done"]) $(s).classList.toggle("hidden", s !== id);
+};
+const fail = (msg) => {
+  $("error").textContent = msg;
+  $("error").classList.remove("hidden");
+};
+
+// Подписи — через textContent, никакого innerHTML: client_name приходит
+// из динамической регистрации, то есть его задаёт кто угодно.
+$("loading-title").textContent = t.loading;
+$("login-title").textContent = t.loginTitle;
+$("login-sub").textContent = t.loginSub;
+$("email-label").textContent = t.email;
+$("password-label").textContent = t.password;
+$("login-btn").textContent = t.login;
+$("consent-title").textContent = t.consentTitle;
+$("consent-sub").textContent = t.consentSub;
+$("scope-intro").textContent = t.scopeIntro;
+$("perm-read").textContent = t.permRead;
+$("perm-write").textContent = t.permWrite;
+$("warn").textContent = t.warn;
+$("approve").textContent = t.approve;
+$("deny").textContent = t.deny;
+$("signout").textContent = t.signout;
+$("done-title").textContent = t.doneTitle;
+$("done-sub").textContent = t.doneSub;
+document.documentElement.lang = t === STRINGS.ru ? "ru" : "en";
+
+const supabase = createClient("https://zyxvnnfddbsermoppyqb.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5eHZubmZkZGJzZXJtb3BweXFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMzk2NjIsImV4cCI6MjA4NzcxNTY2Mn0.09x2fZnyup7SJj9d3l5RtDkffbVCWbmENmbhp-OjxcA", {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+});
+
+const authorizationId = new URLSearchParams(location.search).get("authorization_id");
+if (!authorizationId) {
+  show("done");
+  $("done-title").textContent = t.consentTitle;
+  $("done-sub").textContent = t.noId;
+  throw new Error("missing authorization_id");
+}
+
+async function renderConsent() {
+  show("loading");
+  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+  if (error) {
+    show("login");
+    fail(error.message);
+    return;
+  }
+  // Согласие уже давалось раньше — Supabase сразу отдаёт redirect_url.
+  if (data && data.redirect_url) {
+    location.assign(data.redirect_url);
+    return;
+  }
+  // В типах auth-js поля называются name/uri, в части документации — client_name/
+  // client_uri. API в бете, поэтому читаем оба варианта.
+  const client = (data && data.client) || {};
+  $("client-name").textContent = client.name || client.client_name || t.unknownClient;
+  const uri = client.uri || client.client_uri;
+  $("client-uri").textContent = uri || (data && data.redirect_uri) || "";
+  const email = data && data.user && data.user.email;
+  $("signed-in-as").textContent = email ? t.signedInAs(email) : "";
+  show("consent");
+}
+
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("error").classList.add("hidden");
+  $("login-btn").disabled = true;
+  $("login-btn").textContent = t.loggingIn;
+  const { error } = await supabase.auth.signInWithPassword({
+    email: $("email").value.trim(),
+    password: $("password").value,
+  });
+  $("login-btn").disabled = false;
+  $("login-btn").textContent = t.login;
+  if (error) { fail(error.message); return; }
+  await renderConsent();
+});
+
+$("approve").addEventListener("click", async () => {
+  $("approve").disabled = true;
+  $("deny").disabled = true;
+  $("approve").textContent = t.working;
+  // approveAuthorization сам уводит браузер на redirect_url.
+  const { error } = await supabase.auth.oauth.approveAuthorization(authorizationId);
+  if (error) {
+    $("approve").disabled = false;
+    $("deny").disabled = false;
+    $("approve").textContent = t.approve;
+    fail(error.message);
+  }
+});
+
+$("deny").addEventListener("click", async () => {
+  $("approve").disabled = true;
+  $("deny").disabled = true;
+  const { error } = await supabase.auth.oauth.denyAuthorization(authorizationId);
+  if (error) { fail(error.message); show("done"); }
+});
+
+$("signout").addEventListener("click", async (e) => {
+  e.preventDefault();
+  await supabase.auth.signOut();
+  location.reload();
+});
+
+const { data: { session } } = await supabase.auth.getSession();
+if (session) await renderConsent();
+else show("login");
+</script>
+</body>
+</html>
