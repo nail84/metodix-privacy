@@ -89,6 +89,28 @@
     <label for="password" id="password-label">Пароль</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <button type="submit" class="primary" id="login-btn">Войти</button>
+    <button type="button" class="ghost" id="to-signup">Создать аккаунт</button>
+  </form>
+
+  <form id="signup" class="hidden" autocomplete="on">
+    <h1 id="signup-title">Регистрация в Методиксе</h1>
+    <p id="signup-sub">Журнал тренера: клиенты, программы, тренировки.</p>
+    <label for="su-name" id="su-name-label">Имя</label>
+    <input id="su-name" type="text" autocomplete="name" required maxlength="100">
+    <label for="su-email" id="su-email-label">Email</label>
+    <input id="su-email" type="email" autocomplete="email" required>
+    <label for="su-password" id="su-password-label">Пароль</label>
+    <input id="su-password" type="password" autocomplete="new-password" required minlength="6">
+    <button type="submit" class="primary" id="signup-btn">Зарегистрироваться</button>
+    <button type="button" class="ghost" id="to-login">У меня уже есть аккаунт</button>
+  </form>
+
+  <form id="verify" class="hidden" autocomplete="off">
+    <h1 id="verify-title">Код из письма</h1>
+    <p id="verify-sub"></p>
+    <label for="code" id="code-label">Код</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="10">
+    <button type="submit" class="primary" id="verify-btn">Подтвердить</button>
   </form>
 
   <div id="consent" class="hidden">
@@ -137,6 +159,14 @@ const STRINGS = {
     doneSub: "Можно закрыть эту страницу и вернуться в приложение.",
     noId: "Ссылка неполная: не хватает authorization_id. Начните подключение заново из приложения-агента.",
     unknownClient: "Неизвестное приложение",
+    toSignup: "Создать аккаунт", toLogin: "У меня уже есть аккаунт",
+    signupTitle: "Регистрация в Методиксе",
+    signupSub: "Журнал тренера: клиенты, программы, тренировки.",
+    name: "Имя", signup: "Зарегистрироваться", signingUp: "Создаём…",
+    verifyTitle: "Код из письма",
+    verifySub: (e) => "Мы отправили код на " + e + ". Введите его, чтобы подтвердить почту.",
+    code: "Код", verify: "Подтвердить", verifying: "Проверяем…",
+    alreadyExists: "Аккаунт с этой почтой уже есть — войдите.",
   },
   en: {
     loading: "Loading…",
@@ -156,13 +186,21 @@ const STRINGS = {
     doneSub: "You can close this page and go back to the app.",
     noId: "This link is incomplete — authorization_id is missing. Start the connection again from your agent app.",
     unknownClient: "Unknown app",
+    toSignup: "Create an account", toLogin: "I already have an account",
+    signupTitle: "Create your Metodix account",
+    signupSub: "A training log for coaches: clients, programs, workouts.",
+    name: "Name", signup: "Create account", signingUp: "Creating…",
+    verifyTitle: "Code from the email",
+    verifySub: (e) => "We sent a code to " + e + ". Enter it to confirm your email.",
+    code: "Code", verify: "Confirm", verifying: "Checking…",
+    alreadyExists: "An account with this email already exists — sign in instead.",
   },
 };
 const t = (navigator.language || "en").toLowerCase().startsWith("ru") ? STRINGS.ru : STRINGS.en;
 
 const $ = (id) => document.getElementById(id);
 const show = (id) => {
-  for (const s of ["loading", "login", "consent", "done"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["loading", "login", "signup", "verify", "consent", "done"]) $(s).classList.toggle("hidden", s !== id);
 };
 const fail = (msg) => {
   $("error").textContent = msg;
@@ -188,6 +226,17 @@ $("deny").textContent = t.deny;
 $("signout").textContent = t.signout;
 $("done-title").textContent = t.doneTitle;
 $("done-sub").textContent = t.doneSub;
+$("to-signup").textContent = t.toSignup;
+$("to-login").textContent = t.toLogin;
+$("signup-title").textContent = t.signupTitle;
+$("signup-sub").textContent = t.signupSub;
+$("su-name-label").textContent = t.name;
+$("su-email-label").textContent = t.email;
+$("su-password-label").textContent = t.password;
+$("signup-btn").textContent = t.signup;
+$("verify-title").textContent = t.verifyTitle;
+$("code-label").textContent = t.code;
+$("verify-btn").textContent = t.verify;
 document.documentElement.lang = t === STRINGS.ru ? "ru" : "en";
 
 const supabase = createClient("https://zyxvnnfddbsermoppyqb.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5eHZubmZkZGJzZXJtb3BweXFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMzk2NjIsImV4cCI6MjA4NzcxNTY2Mn0.09x2fZnyup7SJj9d3l5RtDkffbVCWbmENmbhp-OjxcA", {
@@ -237,6 +286,55 @@ $("login").addEventListener("submit", async (e) => {
   });
   $("login-btn").disabled = false;
   $("login-btn").textContent = t.login;
+  if (error) { fail(error.message); return; }
+  await renderConsent();
+});
+
+// Регистрация прямо здесь: человек мог прийти из каталога ChatGPT/Claude без
+// приложения (iOS-версии нет). Письмо подтверждения несёт и ссылку (для
+// приложения), и код {{ .Token }} — здесь подтверждаем кодом, без ухода со страницы.
+const clearError = () => $("error").classList.add("hidden");
+$("to-signup").addEventListener("click", () => { clearError(); show("signup"); });
+$("to-login").addEventListener("click", () => { clearError(); show("login"); });
+
+let pendingEmail = "";
+$("signup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  clearError();
+  $("signup-btn").disabled = true;
+  $("signup-btn").textContent = t.signingUp;
+  const email = $("su-email").value.trim();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password: $("su-password").value,
+    options: { data: { full_name: $("su-name").value.trim(), signup_source: "oauth_consent" } },
+  });
+  $("signup-btn").disabled = false;
+  $("signup-btn").textContent = t.signup;
+  if (error) { fail(error.message); return; }
+  // Supabase не раскрывает существование почты: на занятый адрес он отвечает
+  // «успехом» с пустым списком identities и письма не шлёт.
+  if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    $("email").value = email;
+    show("login");
+    fail(t.alreadyExists);
+    return;
+  }
+  pendingEmail = email;
+  $("verify-sub").textContent = t.verifySub(email);
+  show("verify");
+});
+
+$("verify").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  clearError();
+  $("verify-btn").disabled = true;
+  $("verify-btn").textContent = t.verifying;
+  const token = $("code").value.replace(/\s+/g, "");
+  let { error } = await supabase.auth.verifyOtp({ email: pendingEmail, token, type: "email" });
+  if (error) ({ error } = await supabase.auth.verifyOtp({ email: pendingEmail, token, type: "signup" }));
+  $("verify-btn").disabled = false;
+  $("verify-btn").textContent = t.verify;
   if (error) { fail(error.message); return; }
   await renderConsent();
 });
