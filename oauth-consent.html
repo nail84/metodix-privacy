@@ -70,9 +70,13 @@
   .client-meta { margin-top: 4px; font-size: 13px; color: var(--muted); word-break: break-all; }
   ul { margin: 12px 0 0; padding-left: 20px; font-size: 14px; color: var(--muted); }
   .error { margin: 0 0 14px; color: var(--danger); font-size: 14px; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
   .who { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; }
   .who a { color: var(--muted); }
+  .qr { display: flex; justify-content: center; margin: 4px 0 16px; }
+  .qr canvas { background: #fff; padding: 10px; border-radius: 12px; }
+  .waiting { margin: 14px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
+  .link { display: block; margin-top: 14px; font-size: 14px; color: var(--muted); text-align: center; }
 </style>
 </head>
 <body>
@@ -80,6 +84,16 @@
   <div id="error" class="error hidden"></div>
 
   <div id="loading"><h1 id="loading-title">Загрузка…</h1></div>
+
+  <div id="viaapp" class="hidden">
+    <h1 id="viaapp-title">Подтвердите в приложении</h1>
+    <p id="viaapp-sub"></p>
+    <div class="qr hidden" id="qr-box"><canvas id="qr"></canvas></div>
+    <button type="button" class="primary hidden" id="open-app">Открыть в Методиксе</button>
+    <p class="waiting" id="waiting">Ждём подтверждения…</p>
+    <a href="#" class="link" id="to-password">Войти по email и паролю</a>
+    <a href="https://play.google.com/store/apps/details?id=com.fittrainer.app&amp;utm_source=oauth_consent" class="link hidden" id="get-app" target="_blank" rel="noopener">Нет приложения? Google Play</a>
+  </div>
 
   <form id="login" class="hidden" autocomplete="on">
     <h1 id="login-title">Вход в Методикс</h1>
@@ -90,6 +104,7 @@
     <input id="password" type="password" autocomplete="current-password" required>
     <button type="submit" class="primary" id="login-btn">Войти</button>
     <button type="button" class="ghost" id="to-signup">Создать аккаунт</button>
+    <a href="#" class="link hidden" id="to-app">Подтвердить в приложении Методикс</a>
   </form>
 
   <form id="signup" class="hidden" autocomplete="on">
@@ -167,6 +182,17 @@ const STRINGS = {
     verifySub: (e) => "Мы отправили код на " + e + ". Введите его, чтобы подтвердить почту.",
     code: "Код", verify: "Подтвердить", verifying: "Проверяем…",
     alreadyExists: "Аккаунт с этой почтой уже есть — войдите.",
+    viaAppTitle: "Подтвердите в приложении Методикс",
+    viaAppDesktop: "Отсканируйте код камерой телефона, на котором установлен Методикс, и нажмите «Разрешить». Логин и пароль не нужны, подойдёт и гостевой аккаунт.",
+    viaAppMobile: "Откройте Методикс и нажмите «Разрешить». Логин и пароль не нужны, подойдёт и гостевой аккаунт.",
+    openApp: "Открыть в Методиксе",
+    waiting: "Ждём подтверждения…",
+    toPassword: "Войти по email и паролю",
+    toApp: "Подтвердить в приложении Методикс",
+    getApp: "Нет приложения? Google Play",
+    doneQr: "Доступ выдан. Вернитесь к компьютеру — подключение завершится там.",
+    denied: "Доступ отклонён.",
+    expired: "Время на подключение вышло. Начните подключение заново из приложения-агента.",
   },
   en: {
     loading: "Loading…",
@@ -194,13 +220,24 @@ const STRINGS = {
     verifySub: (e) => "We sent a code to " + e + ". Enter it to confirm your email.",
     code: "Code", verify: "Confirm", verifying: "Checking…",
     alreadyExists: "An account with this email already exists — sign in instead.",
+    viaAppTitle: "Confirm in the Metodix app",
+    viaAppDesktop: "Scan this code with the phone that has Metodix installed and tap “Allow”. No login or password needed — a guest account works too.",
+    viaAppMobile: "Open Metodix and tap “Allow”. No login or password needed — a guest account works too.",
+    openApp: "Open in Metodix",
+    waiting: "Waiting for confirmation…",
+    toPassword: "Sign in with email and password",
+    toApp: "Confirm in the Metodix app",
+    getApp: "No app yet? Google Play",
+    doneQr: "Access granted. Go back to your computer — the connection finishes there.",
+    denied: "Access denied.",
+    expired: "The connection timed out. Start again from your agent app.",
   },
 };
 const t = (navigator.language || "en").toLowerCase().startsWith("ru") ? STRINGS.ru : STRINGS.en;
 
 const $ = (id) => document.getElementById(id);
 const show = (id) => {
-  for (const s of ["loading", "login", "signup", "verify", "consent", "done"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["loading", "viaapp", "login", "signup", "verify", "consent", "done"]) $(s).classList.toggle("hidden", s !== id);
 };
 const fail = (msg) => {
   $("error").textContent = msg;
@@ -237,6 +274,12 @@ $("signup-btn").textContent = t.signup;
 $("verify-title").textContent = t.verifyTitle;
 $("code-label").textContent = t.code;
 $("verify-btn").textContent = t.verify;
+$("viaapp-title").textContent = t.viaAppTitle;
+$("open-app").textContent = t.openApp;
+$("waiting").textContent = t.waiting;
+$("to-password").textContent = t.toPassword;
+$("to-app").textContent = t.toApp;
+$("get-app").textContent = t.getApp;
 document.documentElement.lang = t === STRINGS.ru ? "ru" : "en";
 
 const supabase = createClient("https://zyxvnnfddbsermoppyqb.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5eHZubmZkZGJzZXJtb3BweXFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMzk2NjIsImV4cCI6MjA4NzcxNTY2Mn0.09x2fZnyup7SJj9d3l5RtDkffbVCWbmENmbhp-OjxcA", {
@@ -366,9 +409,82 @@ $("signout").addEventListener("click", async (e) => {
   location.reload();
 });
 
+// Подтверждение в приложении: тренер жмёт «Разрешить» в Методиксе его сессией
+// (гостевой тоже), а эта страница, у которой сессии нет, поллит результат по
+// authorization_id (RPC agent_authorization_result) и сама уходит на redirect_url.
+// На компьютере — QR со ссылкой на эту же страницу (?via=qr), на телефоне —
+// deep link в приложение. Открытая по QR копия на телефоне никуда не редиректит:
+// завершать подключение должен браузер, который его начал.
+const params = new URLSearchParams(location.search);
+const viaQr = params.get("via") === "qr";
+const ua = navigator.userAgent || "";
+const isAndroid = /Android/i.test(ua);
+const isIOS = /iPhone|iPad|iPod/i.test(ua);
+const isMobile = isAndroid || isIOS || matchMedia("(pointer: coarse)").matches;
+const appPath = "settings/agent-connect?authorization_id=" + encodeURIComponent(authorizationId);
+// На Android intent:// с package: нет приложения — Chrome сам откроет Google Play.
+const appLink = isAndroid
+  ? "intent://" + appPath + "#Intent;scheme=fittrainer;package=com.fittrainer.app;end"
+  : "fittrainer://" + appPath;
+
+let polling = null;
+function stopPolling() { if (polling) { clearInterval(polling); polling = null; } }
+async function poll() {
+  const { data, error } = await supabase.rpc("agent_authorization_result", { p_authorization_id: authorizationId });
+  if (error || !data) return;
+  if (data.status === "approved" || data.status === "denied") {
+    stopPolling();
+    if (viaQr) {
+      show("done");
+      $("done-sub").textContent = data.status === "approved" ? t.doneQr : t.denied;
+      return;
+    }
+    if (data.redirect_url) location.assign(data.redirect_url);
+  } else if (data.status === "expired") {
+    stopPolling();
+    show("done");
+    $("done-title").textContent = t.consentTitle;
+    $("done-sub").textContent = t.expired;
+  }
+}
+function startPolling() {
+  if (!polling) polling = setInterval(poll, 2000);
+}
+
+async function showViaApp() {
+  clearError();
+  show("viaapp");
+  if (isMobile) {
+    $("viaapp-sub").textContent = t.viaAppMobile;
+    $("open-app").classList.remove("hidden");
+    $("qr-box").classList.add("hidden");
+    $("get-app").classList.remove("hidden");
+  } else {
+    $("viaapp-sub").textContent = t.viaAppDesktop;
+    $("open-app").classList.add("hidden");
+    $("qr-box").classList.remove("hidden");
+    const qrUrl = location.origin + location.pathname + "?authorization_id=" + encodeURIComponent(authorizationId) + "&via=qr";
+    try {
+      const QRCode = (await import("https://esm.sh/qrcode@1.5.4")).default;
+      await QRCode.toCanvas($("qr"), qrUrl, { width: 220, margin: 0 });
+    } catch (err) {
+      $("qr-box").classList.add("hidden");
+      fail(String(err));
+    }
+  }
+  startPolling();
+}
+
+$("open-app").addEventListener("click", () => { location.href = appLink; });
+$("to-password").addEventListener("click", (e) => { e.preventDefault(); clearError(); show("login"); });
+$("to-app").addEventListener("click", (e) => { e.preventDefault(); showViaApp(); });
+// Приложение есть только под Android: на iPhone по умолчанию вход паролем.
+if (!isIOS) $("to-app").classList.remove("hidden");
+
 const { data: { session } } = await supabase.auth.getSession();
 if (session) await renderConsent();
-else show("login");
+else if (isIOS && !viaQr) show("login");
+else await showViaApp();
 </script>
 </body>
 </html>
