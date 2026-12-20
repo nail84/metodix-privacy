@@ -170,6 +170,7 @@ const STRINGS = {
     approve: "Разрешить", deny: "Отклонить", working: "Минуту…",
     signedInAs: (e) => "Вы вошли как " + e + ". ",
     signout: "Выйти",
+    loggedOut: "Вы вышли из Metodix в этом браузере. Подключите ассистента заново и войдите нужным аккаунтом.",
     doneTitle: "Готово",
     doneSub: "Можно закрыть эту страницу и вернуться в приложение.",
     noId: "Ссылка неполная: не хватает authorization_id. Начните подключение заново из приложения-агента.",
@@ -208,6 +209,7 @@ const STRINGS = {
     approve: "Allow", deny: "Deny", working: "One moment…",
     signedInAs: (e) => "Signed in as " + e + ". ",
     signout: "Sign out",
+    loggedOut: "You are signed out of Metodix in this browser. Connect the assistant again and sign in with the account you need.",
     doneTitle: "Done",
     doneSub: "You can close this page and go back to the app.",
     noId: "This link is incomplete — authorization_id is missing. Start the connection again from your agent app.",
@@ -285,6 +287,16 @@ document.documentElement.lang = t === STRINGS.ru ? "ru" : "en";
 const supabase = createClient("https://zyxvnnfddbsermoppyqb.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5eHZubmZkZGJzZXJtb3BweXFiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIxMzk2NjIsImV4cCI6MjA4NzcxNTY2Mn0.09x2fZnyup7SJj9d3l5RtDkffbVCWbmENmbhp-OjxcA", {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
 });
+
+// ?logout — сменить аккаунт: если доступ уже выдавали, страница согласия
+// сразу уводит обратно, и до кнопки «Выйти» не добраться.
+if (new URLSearchParams(location.search).has("logout")) {
+  await supabase.auth.signOut({ scope: "local" });
+  show("done");
+  $("done-title").textContent = t.signout;
+  $("done-sub").textContent = t.loggedOut;
+  throw new Error("logged out");
+}
 
 const authorizationId = new URLSearchParams(location.search).get("authorization_id");
 if (!authorizationId) {
@@ -405,7 +417,8 @@ $("deny").addEventListener("click", async () => {
 
 $("signout").addEventListener("click", async (e) => {
   e.preventDefault();
-  await supabase.auth.signOut();
+  // local: иначе Supabase завершит сессии и в приложении на телефоне
+  await supabase.auth.signOut({ scope: "local" });
   location.reload();
 });
 
